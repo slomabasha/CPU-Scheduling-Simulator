@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CPU Scheduling Simulator</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Minimalist Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <div>
+          <h1>CPU Scheduling Simulator</h1>
+          <p class="subtitle">FCFS &middot; SJF &middot; SRTF &middot; Priority</p>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" role="tablist" aria-label="Simulator views">
+        <button class="nav-tab active" data-tab="simulator" role="tab" aria-selected="true">Simulator</button>
+        <button class="nav-tab" data-tab="compare" role="tab" aria-selected="false">Compare Mode</button>
+        <button class="nav-tab" data-tab="convoy" role="tab" aria-selected="false">Convoy Effect</button>
+        <button class="nav-tab" data-tab="aging" role="tab" aria-selected="false">Starvation &amp; Aging</button>
+        <button class="nav-tab" data-tab="tests" role="tab" aria-selected="false">Test Cases</button>
+      </nav>
+    </header>
+
+    <!-- Global Error Banner -->
+    <div id="errorBanner" class="error-banner hidden" role="alert"></div>
+
+    <!-- ==================== TAB 1: SIMULATOR ==================== -->
+    <main id="tab-simulator" class="tab-panel active">
+      <div class="sim-layout">
+        <!-- Left Column: Algorithm & Process Input -->
+        <aside class="input-panel card">
+          <div class="section-head">
+            <h2>Configuration</h2>
+            <span class="pill-note">Smallest Priority = Highest</span>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Scheduling Algorithm</label>
+            <div class="algo-selector" id="algoSelector">
+              <button class="algo-btn active" data-algo="FCFS">FCFS</button>
+              <button class="algo-btn" data-algo="Non-preemptive SJF">SJF (Non-preemptive)</button>
+              <button class="algo-btn" data-algo="Preemptive SJF (SRTF)">SRTF (Preemptive)</button>
+              <button class="algo-btn" data-algo="Non-preemptive Priority">Priority (Non-preemptive)</button>
+            </div>
+            <p id="algoHint" class="algo-hint">
+              Non-preemptive. Runs processes strictly in arrival order until each finishes.
+            </p>
+          </div>
+
+          <!-- Optional Aging Control (shown for Non-preemptive Priority) -->
+          <div id="agingConfigBox" class="aging-inline hidden">
+            <label class="toggle-label">
+              <input type="checkbox" id="simAgingToggle" />
+              <span>Enable Priority Aging</span>
+            </label>
+            <div class="aging-interval-wrap">
+              <label for="simAgingInterval">Boost every</label>
+              <input type="number" id="simAgingInterval" min="1" max="20" value="2" />
+              <span>ticks</span>
+            </div>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="section-head">
+            <h2>Processes</h2>
+            <div class="btn-inline">
+              <button id="btnAddProcess" class="btn btn-ghost btn-sm">+ Add</button>
+              <button id="btnRandom" class="btn btn-ghost btn-sm">Random</button>
+              <button id="btnSample" class="btn btn-ghost btn-sm">Sample</button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="input-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Arrival</th>
+                  <th>Burst</th>
+                  <th>Priority</th>
+                  <th aria-label="Remove"></th>
+                </tr>
+              </thead>
+              <tbody id="processInputBody"></tbody>
+            </table>
+          </div>
+
+          <div class="panel-actions">
+            <button id="btnRunSim" class="btn btn-primary btn-full">Run Simulation</button>
+          </div>
+        </aside>
+
+        <!-- Right Column: Criteria, Gantt, Calculations, Trace -->
+        <section class="output-panel">
+          <!-- Scheduling Criteria Panel -->
+          <div class="criteria-grid" id="criteriaGrid">
+            <div class="kpi-card">
+              <span class="kpi-label">CPU Utilization</span>
+              <strong class="kpi-value" id="kpiUtil">—</strong>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Throughput</span>
+              <strong class="kpi-value" id="kpiThroughput">—</strong>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Avg Turnaround (TAT)</span>
+              <strong class="kpi-value" id="kpiTat">—</strong>
+            </div>
+            <div class="kpi-card accent">
+              <span class="kpi-label">Avg Waiting (WT)</span>
+              <strong class="kpi-value" id="kpiWt">—</strong>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Avg Response (RT)</span>
+              <strong class="kpi-value" id="kpiRt">—</strong>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Context Switches</span>
+              <strong class="kpi-value" id="kpiSwitches">—</strong>
+            </div>
+          </div>
+
+          <!-- Interactive Step-by-Step Gantt Chart -->
+          <div class="card gantt-card">
+            <div class="section-head">
+              <div>
+                <h2>Step-by-Step Gantt Chart</h2>
+                <p id="ganttSubtitle" class="muted">Watch the schedule build unit by unit with live explanations.</p>
+              </div>
+              <span id="timeCounter" class="time-badge">t = 0 / 0</span>
+            </div>
+
+            <div class="playback-bar">
+              <div class="playback-btns">
+                <button id="btnPlayPause" class="btn btn-primary btn-sm">Play</button>
+                <button id="btnPrev" class="btn btn-outline btn-sm">&larr; Prev</button>
+                <button id="btnNext" class="btn btn-outline btn-sm">Next &rarr;</button>
+                <button id="btnFinish" class="btn btn-outline btn-sm">Show Final</button>
+                <button id="btnResetStep" class="btn btn-ghost btn-sm">Reset</button>
+              </div>
+              <div class="speed-control">
+                <label for="speedSlider">Speed</label>
+                <input type="range" id="speedSlider" min="0.5" max="4" step="0.5" value="1.5" />
+                <span id="speedLabel">1.5x</span>
+              </div>
+            </div>
+
+            <div id="ganttChart" class="gantt-container"></div>
+
+            <!-- Live State & Step Explanation -->
+            <div class="live-strip">
+              <div class="live-cell">
+                <span class="mini-label">CPU Running</span>
+                <div id="liveCpu" class="live-cpu-badge">IDLE</div>
+              </div>
+              <div class="live-cell grow">
+                <span class="mini-label">Ready Queue</span>
+                <div id="liveQueue" class="queue-chips"><span class="muted">Empty</span></div>
+              </div>
+            </div>
+
+            <div id="stepExplanation" class="explanation-box">
+              Click <strong>Run Simulation</strong> or press <strong>Play</strong> to inspect each step.
+            </div>
+          </div>
+
+          <!-- Per-Process Metrics Table (with live Remaining column) -->
+          <div class="card">
+            <div class="section-head">
+              <div>
+                <h2>Process Calculations</h2>
+                <p class="muted">TAT = Completion &minus; Arrival &nbsp;|&nbsp; WT = TAT &minus; Burst &nbsp;|&nbsp; RT = First Start &minus; Arrival</p>
+              </div>
+              <span id="remainingNote" class="pill-note">Remaining updates at every step &amp; preemption</span>
+            </div>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>PID</th>
+                    <th>Arrival</th>
+                    <th>Burst</th>
+                    <th>Priority</th>
+                    <th class="col-rem">Remaining</th>
+                    <th>Completion</th>
+                    <th>TAT</th>
+                    <th>WT</th>
+                    <th>RT</th>
+                  </tr>
+                </thead>
+                <tbody id="metricsTableBody"></tbody>
+                <tfoot id="metricsTableFoot"></tfoot>
+              </table>
+            </div>
+          </div>
+
+          <!-- Preemption / Aging Highlights (shown conditionally) -->
+          <div id="specialEventsCard" class="card hidden">
+            <div class="section-head">
+              <h2 id="specialEventsTitle">Preemption Log</h2>
+              <span id="specialEventsCount" class="pill-note"></span>
+            </div>
+            <div id="specialEventsList" class="special-events-list"></div>
+          </div>
+
+          <!-- Clickable Step-by-Step Trace -->
+          <div class="card">
+            <div class="section-head">
+              <div>
+                <h2>Execution Trace</h2>
+                <p class="muted">Click any time unit below to jump the Gantt chart and Remaining column to that exact moment.</p>
+              </div>
+            </div>
+            <div class="table-wrap trace-wrap">
+              <table class="data-table trace-table">
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>Running</th>
+                    <th>Ready Queue</th>
+                    <th>Event / Explanation</th>
+                  </tr>
+                </thead>
+                <tbody id="traceTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- ==================== TAB 2: COMPARE MODE ==================== -->
+    <section id="tab-compare" class="tab-panel">
+      <div class="card">
+        <div class="section-head">
+          <div>
+            <h2>All-Algorithm Comparison</h2>
+            <p class="muted">Evaluates FCFS, Non-preemptive SJF, Preemptive SJF (SRTF), and Non-preemptive Priority on your current process list.</p>
+          </div>
+          <button id="btnRefreshCompare" class="btn btn-outline btn-sm">Re-run Comparison</button>
+        </div>
+
+        <div id="compareRecommendation" class="insight-banner"></div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Algorithm</th>
+                <th>Avg WT</th>
+                <th>Avg TAT</th>
+                <th>Avg RT</th>
+                <th>Context Switches</th>
+                <th>CPU Utilization</th>
+                <th>Throughput</th>
+              </tr>
+            </thead>
+            <tbody id="compareTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="charts-grid">
+        <div class="card">
+          <h3>Average Waiting Time (WT)</h3>
+          <p class="muted chart-sub">Lower is better</p>
+          <div id="chartWt" class="bar-chart"></div>
+        </div>
+        <div class="card">
+          <h3>Average Turnaround Time (TAT)</h3>
+          <p class="muted chart-sub">Lower is better</p>
+          <div id="chartTat" class="bar-chart"></div>
+        </div>
+        <div class="card">
+          <h3>Context Switches</h3>
+          <p class="muted chart-sub">Fewer switches = lower overhead</p>
+          <div id="chartSwitches" class="bar-chart"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: CONVOY EFFECT ==================== -->
+    <section id="tab-convoy" class="tab-panel">
+      <div class="card">
+        <div class="section-head">
+          <div>
+            <h2>FCFS Convoy Effect Demonstration</h2>
+            <p class="muted">Lecture benchmark: P1 = 24, P2 = 3, P3 = 3 arriving at t = 0 in two different arrival orders.</p>
+          </div>
+        </div>
+
+        <div id="convoySummary" class="insight-banner"></div>
+
+        <div class="two-col-grid">
+          <div class="subcard" id="convoyCase1Card"></div>
+          <div class="subcard" id="convoyCase2Card"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: STARVATION & AGING ==================== -->
+    <section id="tab-aging" class="tab-panel">
+      <div class="card">
+        <div class="section-head">
+          <div>
+            <h2>Starvation &amp; Aging Demonstration</h2>
+            <p class="muted">
+              A low-priority process (<strong>P_LOW</strong>, Priority 4) arrives at t = 1 while high-priority jobs (Priority 1) keep arriving.
+              Enable Aging to watch its priority gradually rise until it executes.
+            </p>
+          </div>
+          <div class="aging-demo-controls">
+            <label for="demoAgingInterval">Aging Interval:</label>
+            <input type="number" id="demoAgingInterval" min="1" max="10" value="2" />
+            <button id="btnRunAgingDemo" class="btn btn-primary btn-sm">Update Demo</button>
+          </div>
+        </div>
+
+        <div id="agingSummary" class="insight-banner"></div>
+
+        <div class="two-col-grid">
+          <div class="subcard" id="agingWithoutCard"></div>
+          <div class="subcard" id="agingWithCard"></div>
+        </div>
+
+        <div class="aging-log-section">
+          <h3>Priority Boost Events (Aging Timeline)</h3>
+          <div id="agingEventsList" class="special-events-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 5: LECTURE TEST CASES ==================== -->
+    <section id="tab-tests" class="tab-panel">
+      <div class="card">
+        <div class="section-head">
+          <div>
+            <h2>Lecture Test Cases &amp; Verification</h2>
+            <p class="muted">Runs official lecture examples through the Python engine and validates every result against its expected answer.</p>
+          </div>
+          <div class="btn-inline">
+            <span id="testScoreBadge" class="pass-badge">Checking...</span>
+            <button id="btnRerunTests" class="btn btn-outline btn-sm">Re-verify All</button>
+          </div>
+        </div>
+
+        <div id="testCasesGrid" class="tests-grid"></div>
+      </div>
+    </section>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
